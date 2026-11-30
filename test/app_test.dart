@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:team_frontend/app.dart';
+import 'package:team_frontend/core/analytics/event_tracker.dart';
 import 'package:team_frontend/core/location/location_repository.dart';
 import 'package:team_frontend/core/network/api_client.dart';
 import 'package:team_frontend/features/admin_auth/data/admin_auth_repository.dart';
@@ -42,6 +43,10 @@ void main() {
           Provider<LocationRepository>.value(value: FakeLocationRepository()),
           Provider<DirectionsRepository>.value(value: FakeDirectionsRepository()),
           Provider<FeedbackRepository>.value(value: FakeFeedbackRepository()),
+          Provider<EventTracker>(
+            create: (_) => EventTracker(send: (_) async {}),
+            dispose: (_, tracker) => tracker.dispose(),
+          ),
         ],
         child: const App(),
       ),

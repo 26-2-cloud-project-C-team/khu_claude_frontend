@@ -13,7 +13,7 @@ void main() {
     final vm = ReviewViewModel(repository: repo, spaceId: '1');
     var done = 0;
     await tester.pumpTestApp(
-      ReviewPage(viewModel: vm, spaceName: '중앙도서관 4층 열람실', onDone: () => done++, onClose: () {}),
+      ReviewPage(viewModel: vm, spaceName: '중앙도서관 4층 열람실', onDone: ({required includeText}) => done++, onClose: () {}),
     );
     await tester.pumpAndSettle();
 
@@ -42,7 +42,7 @@ void main() {
     );
     final vm = ReviewViewModel(repository: repo, spaceId: '1');
     await tester.pumpTestApp(
-      ReviewPage(viewModel: vm, spaceName: '중앙도서관 4층 열람실', onDone: () {}, onClose: () {}),
+      ReviewPage(viewModel: vm, spaceName: '중앙도서관 4층 열람실', onDone: ({required includeText}) {}, onClose: () {}),
     );
     await tester.pumpAndSettle();
 
