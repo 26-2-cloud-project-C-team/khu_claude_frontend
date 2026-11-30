@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/analytics/event_tracker.dart';
 import '../features/admin_auth/viewmodels/admin_auth_view_model.dart';
 import '../features/admin_auth/views/admin_login_page.dart';
 import '../features/admin_spaces/views/admin_space_list_page.dart';
@@ -37,10 +38,11 @@ abstract final class AppRoutes {
 GoRouter createRouter({
   String initialLocation = AppRoutes.start,
   AdminAuthViewModel? adminAuth,
+  EventTracker? tracker,
 }) {
   final flow = SearchFlowHolder();
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: initialLocation,
     refreshListenable: adminAuth,
     redirect: adminAuth == null
@@ -71,7 +73,7 @@ GoRouter createRouter({
           flow.ensure(context);
           return child;
         },
-        routes: userRoutes(flow),
+        routes: userRoutes(flow, tracker),
       ),
       GoRoute(
         path: AppRoutes.admin,
@@ -136,4 +138,23 @@ GoRouter createRouter({
       ),
     ],
   );
+  if (tracker != null) _trackPageViews(router, tracker);
+  return router;
+}
+
+/// 사용자 화면의 경로가 바뀔 때마다 `page_view`를 남긴다. 관리자 화면은 수집하지 않는다.
+void _trackPageViews(GoRouter router, EventTracker tracker) {
+  String? last;
+  router.routerDelegate.addListener(() {
+    final state = router.state;
+    final route = state.fullPath ?? state.uri.path;
+    if (route == last || route.startsWith(AppRoutes.admin)) return;
+    last = route;
+    tracker.route = route;
+    tracker.track(
+      'page_view',
+      properties: {'space_id': ?state.pathParameters['spaceId']},
+      flush: true,
+    );
+  });
 }
