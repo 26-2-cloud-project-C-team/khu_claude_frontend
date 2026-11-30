@@ -1,6 +1,7 @@
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
+import '../core/analytics/event_tracker.dart';
 import '../core/location/browser_location_repository.dart';
 import '../core/location/location_repository.dart';
 import '../core/map/app_map.dart';
@@ -51,6 +52,13 @@ List<SingleChildWidget> createDependencies() => [
   ),
 
   // 사용자 화면(US-00~08)
+  Provider<EventTracker>(
+    create: (context) {
+      final api = context.read<ApiClient>();
+      return EventTracker(send: (events) => api.post('/collect/events', body: {'events': events}));
+    },
+    dispose: (_, tracker) => tracker.dispose(),
+  ),
   Provider<LocationRepository>(create: (_) => createBrowserLocationRepository()),
   Provider<SearchRepository>(
     create: (context) => SearchRepositoryImpl(context.read<ApiClient>()),

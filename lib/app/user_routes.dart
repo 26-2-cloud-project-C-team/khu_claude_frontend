@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/analytics/event_tracker.dart';
 import '../core/location/location_repository.dart';
 import '../core/models/building.dart';
 import '../core/theme/app_colors.dart';
@@ -32,6 +33,7 @@ import '../features/search/views/no_result_page.dart';
 import '../features/search/views/search_steps_page.dart';
 import '../features/search/views/start_page.dart';
 import 'router.dart';
+import 'user_flow_tracking.dart';
 
 /// 사용자 화면 전체가 공유하는 [SearchFlowViewModel]. 사용자 `ShellRoute`가 처음 그려질 때 만든다.
 ///
@@ -62,7 +64,7 @@ class DirectionsArgs {
 /// 검색 조건과 결과는 [SearchFlowViewModel]이 들고 있어 URL에 담지 않는다. 새로고침으로 값이 사라진
 /// 화면은 US-00으로 보내고, 공간 하나는 `/spaces/{spaceId}`(US-04 ③)로 복구한다. 후보 상세와 길찾기는
 /// 보고 있는 공간을 `?space=`로 남겨 새로고침해도 그 공간으로 복구한다.
-List<RouteBase> userRoutes(SearchFlowHolder holder) {
+List<RouteBase> userRoutes(SearchFlowHolder holder, [EventTracker? tracker]) {
   // 목적 없이 들어오면(새로고침) 처음부터 시작한다.
   String? needsCondition(BuildContext _, GoRouterState _) =>
       holder.value?.condition.purpose == null ? AppRoutes.start : null;
@@ -80,22 +82,37 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
   return [
     GoRoute(
       path: AppRoutes.start,
-      builder: (context, _) =>
-          StartPage(viewModel: holder.flow, onStarted: () => context.go(AppRoutes.search)),
+      builder: (context, _) => StartPage(
+        viewModel: holder.flow,
+        onStarted: () {
+          tracker?.track(
+            'search_started',
+            properties: {'purpose': holder.flow.condition.purpose?.name},
+          );
+          context.go(AppRoutes.search);
+        },
+      ),
     ),
     GoRoute(
       path: AppRoutes.search,
       redirect: needsCondition,
-      builder: (context, _) => SearchStepsPage(
-        viewModel: holder.flow,
-        onExit: () => context.canPop() ? context.pop() : restart(context),
-        onChooseBuilding: ({required bool locationUnavailable}) => context.push(
-          Uri(
-            path: AppRoutes.buildingSelect,
-            queryParameters: {'unavailable': '$locationUnavailable'},
-          ).toString(),
+      builder: (context, _) => SearchStepTracking(
+        tracker: tracker,
+        flow: holder.flow,
+        child: SearchStepsPage(
+          viewModel: holder.flow,
+          onExit: () => context.canPop() ? context.pop() : restart(context),
+          onChooseBuilding: ({required bool locationUnavailable}) => context.push(
+            Uri(
+              path: AppRoutes.buildingSelect,
+              queryParameters: {'unavailable': '$locationUnavailable'},
+            ).toString(),
+          ),
+          onSearched: (result) {
+            tracker?.track('search_completed', properties: searchCompletedProperties(result));
+            context.go(_resultLocation(result));
+          },
         ),
-        onSearched: (result) => context.go(_resultLocation(result)),
       ),
     ),
     GoRoute(
@@ -128,19 +145,23 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
           create: (_) => CandidateViewModel(result: result),
           builder: (context, vm) => _CandidateLocationSync(
             viewModel: vm,
-            child: CandidatePage(
+            child: CandidateTracking(
+              tracker: tracker,
               viewModel: vm,
-              condition: result.condition,
-              onClose: () => restart(context),
-              onEditStep: (step) {
-                holder.flow.editFromSheet(step);
-                context.push(AppRoutes.search);
-              },
-              onGo: (space) => context.push(
-                _withSpace(AppRoutes.directions, space.spaceId),
-                extra: DirectionsArgs(space: space, origin: result.condition.origin),
+              child: CandidatePage(
+                viewModel: vm,
+                condition: result.condition,
+                onClose: () => restart(context),
+                onEditStep: (step) {
+                  holder.flow.editFromSheet(step);
+                  context.push(AppRoutes.search);
+                },
+                onGo: (space) => context.push(
+                  _withSpace(AppRoutes.directions, space.spaceId),
+                  extra: DirectionsArgs(space: space, origin: result.condition.origin),
+                ),
+                onOpenPhoto: (space, index) => openPhotos(context, space, index),
               ),
-              onOpenPhoto: (space, index) => openPhotos(context, space, index),
             ),
           ),
         );
@@ -158,6 +179,15 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
           builder: (context, vm) => NoResultPage(
             viewModel: vm,
             onAdopt: (result) {
+              if (vm.selected case final selected?) {
+                tracker?.track(
+                  'no_result_alternative_adopted',
+                  properties: {
+                    'alternative_type': alternativeType(selected.alternative),
+                    'result_count': result.count,
+                  },
+                );
+              }
               holder.flow.adopt(result);
               context.go(_resultLocation(result));
             },
@@ -174,19 +204,23 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
           repository: context.read<SearchRepository>(),
           spaceId: state.pathParameters['spaceId']!,
         ),
-        builder: (context, vm) => CandidatePage.restored(
+        builder: (context, vm) => CandidateTracking(
+          tracker: tracker,
           viewModel: vm,
-          onClose: () => restart(context),
-          // 출발점은 저장하지 않으므로 US-06이 현재 위치 → US-03 순으로 다시 구한다.
-          onGo: (space) => context.push(
-            _withSpace(AppRoutes.directions, space.spaceId),
-            extra: DirectionsArgs(space: space),
+          child: CandidatePage.restored(
+            viewModel: vm,
+            onClose: () => restart(context),
+            // 출발점은 저장하지 않으므로 US-06이 현재 위치 → US-03 순으로 다시 구한다.
+            onGo: (space) => context.push(
+              _withSpace(AppRoutes.directions, space.spaceId),
+              extra: DirectionsArgs(space: space),
+            ),
+            onUnavailable: () {
+              showAppToast(context, spaceUnavailableMessage);
+              restart(context);
+            },
+            onOpenPhoto: (space, index) => openPhotos(context, space, index),
           ),
-          onUnavailable: () {
-            showAppToast(context, spaceUnavailableMessage);
-            restart(context);
-          },
-          onOpenPhoto: (space, index) => openPhotos(context, space, index),
         ),
       ),
     ),
@@ -204,12 +238,17 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
             origin: args.origin,
             destination: args.space,
           ),
-          builder: (context, vm) => DirectionsPage(
+          builder: (context, vm) => DirectionsTracking(
+            tracker: tracker,
             viewModel: vm,
-            onChooseOrigin: () => _chooseOriginBuilding(context),
-            onReview: () => context.push(AppRoutes.review, extra: args),
-            onReinspect: () => context.push(AppRoutes.reinspection, extra: args),
-            onClose: () => restart(context),
+            originType: originType(args.origin),
+            child: DirectionsPage(
+              viewModel: vm,
+              onChooseOrigin: () => _chooseOriginBuilding(context),
+              onReview: () => context.push(AppRoutes.review, extra: args),
+              onReinspect: () => context.push(AppRoutes.reinspection, extra: args),
+              onClose: () => restart(context),
+            ),
           ),
         );
       },
@@ -231,7 +270,18 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
             builder: (context, vm) => ReviewPage(
               viewModel: vm,
               spaceName: args.space.name,
-              onDone: () => context.go(_done(DoneKind.review)),
+              onDone: ({required includeText}) {
+                tracker?.track(
+                  'review_submitted',
+                  properties: {
+                    'space_id': args.space.spaceId,
+                    'rating': vm.rating,
+                    'has_text': includeText && vm.text.trim().isNotEmpty,
+                  },
+                  flush: true,
+                );
+                context.go(_done(DoneKind.review));
+              },
               onClose: () => context.pop(),
             ),
           ),
@@ -253,7 +303,18 @@ List<RouteBase> userRoutes(SearchFlowHolder holder) {
             ),
             builder: (context, vm) => ReinspectionPage(
               viewModel: vm,
-              onDone: () => context.go(_done(DoneKind.reinspection)),
+              onDone: () {
+                tracker?.track(
+                  'reinspection_submitted',
+                  properties: {
+                    'space_id': args.space.spaceId,
+                    'categories': [for (final c in vm.categories) c.name],
+                    'has_detail': vm.detail.trim().isNotEmpty,
+                  },
+                  flush: true,
+                );
+                context.go(_done(DoneKind.reinspection));
+              },
               onClose: () => context.pop(),
             ),
           ),

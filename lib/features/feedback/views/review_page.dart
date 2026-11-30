@@ -23,8 +23,8 @@ class ReviewPage extends StatefulWidget {
   final ReviewViewModel viewModel;
   final String spaceName;
 
-  /// 등록 완료 → US-08 A.
-  final VoidCallback onDone;
+  /// 등록 완료 → US-08 A. [includeText]는 '등록하기'로 후기 본문까지 보냈는지다.
+  final void Function({required bool includeText}) onDone;
 
   /// × 또는 A에서 뒤로.
   final VoidCallback onClose;
@@ -58,7 +58,7 @@ class _ReviewPageState extends State<ReviewPage> {
     final ok = await _vm.submit(includeText: includeText);
     if (!mounted) return;
     // 실패하면 버튼만 다시 켠다. 통신 오류 재시도 안내는 설계(DS-00 ②)에서 뺐다.
-    if (ok) widget.onDone();
+    if (ok) widget.onDone(includeText: includeText);
   }
 
   void _back() {
