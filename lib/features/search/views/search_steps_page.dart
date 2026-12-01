@@ -56,7 +56,8 @@ class _SearchStepsPageState extends State<SearchStepsPage> {
 
   Future<void> _locate() async {
     await _vm.locate();
-    if (!mounted) return;
+    // 조회를 기다리는 사이 '다른 건물에서 출발할래요'로 US-03을 이미 열었으면 또 열지 않는다.
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     if (_vm.originStatus == OriginStatus.unavailable && _vm.condition.origin == null) {
       widget.onChooseBuilding(locationUnavailable: true);
     }
@@ -187,9 +188,19 @@ class _OriginBody extends StatelessWidget {
           variant: AppButtonVariant.text,
         );
       }
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.section),
-        child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.section),
+            child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+          ),
+          AppButton(
+            label: '다른 건물에서 출발할래요',
+            onPressed: onOtherBuilding,
+            variant: AppButtonVariant.text,
+          ),
+        ],
       );
     }
     final (title, detail) = switch (origin) {

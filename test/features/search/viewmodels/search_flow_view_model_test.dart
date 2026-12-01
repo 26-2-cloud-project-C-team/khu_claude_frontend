@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:team_frontend/core/location/location_repository.dart';
 import 'package:team_frontend/core/models/purpose.dart';
@@ -64,7 +66,7 @@ void main() {
     });
 
     test('권한이 없으면 출발점 없이 unavailable이 된다', () async {
-      location.permission = LocationPermissionStatus.denied;
+      location.failure = LocationFailure.permissionDenied;
       vm.startWithPurpose(Purpose.solo);
 
       await vm.locate();
@@ -74,12 +76,44 @@ void main() {
       expect(vm.canProceed, isFalse);
     });
 
-    test('위치 조회가 null이면 unavailable이 된다', () async {
+    test('위치를 못 찾으면 unavailable이 되고 실패 이유를 남긴다', () async {
       location.fix = null;
 
       await vm.locate();
 
       expect(vm.originStatus, OriginStatus.unavailable);
+      expect(vm.locationFailure, LocationFailure.unavailable);
+    });
+
+    test('권한이 차단됐으면 실패 이유가 permissionDenied다', () async {
+      location.failure = LocationFailure.permissionDenied;
+
+      await vm.locate();
+
+      expect(vm.locationFailure, LocationFailure.permissionDenied);
+    });
+
+    test('위치는 한 번만 조회한다', () async {
+      location.fix = null;
+
+      await vm.locate();
+
+      expect(location.locateCount, 1);
+    });
+
+    test('조회 중에 건물을 고르면 위치를 얻어도 고른 건물이 출발점으로 남는다', () async {
+      final lookup = Completer<void>();
+      location.pending = lookup.future;
+      vm.startWithPurpose(Purpose.solo);
+
+      final locating = vm.locate();
+      expect(vm.originStatus, OriginStatus.locating);
+      vm.chooseBuilding(centralLibrary);
+      lookup.complete();
+      await locating;
+
+      expect(vm.originStatus, OriginStatus.located);
+      expect(vm.condition.origin, BuildingOrigin(centralLibrary));
     });
 
     test('위치를 얻었으면 건물 목록을 못 받아도 located이고 건물 이름은 없다', () async {

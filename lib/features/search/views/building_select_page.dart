@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/location/location_repository.dart';
 import '../../../core/models/building.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -42,6 +43,9 @@ class BuildingSelectPage extends StatefulWidget {
 class _BuildingSelectPageState extends State<BuildingSelectPage> {
   String _query = '';
 
+  /// 이 화면에서 '허용하기'를 눌렀는지. 누르기 전에는 실패 이유 대신 권한 안내만 보여준다.
+  bool _requested = false;
+
   SearchFlowViewModel get _vm => widget.viewModel;
 
   @override
@@ -51,6 +55,7 @@ class _BuildingSelectPageState extends State<BuildingSelectPage> {
   }
 
   Future<void> _allowLocation() async {
+    setState(() => _requested = true);
     await _vm.locate();
     if (mounted && _vm.originStatus == OriginStatus.located) widget.onLocated();
   }
@@ -99,7 +104,9 @@ class _BuildingSelectPageState extends State<BuildingSelectPage> {
                     const SizedBox(height: AppSpacing.belowTitle),
                     if (widget.locationUnavailable) ...[
                       _LocationNotice(
-                        onAllow: _vm.originStatus == OriginStatus.locating ? null : _allowLocation,
+                        locating: _vm.originStatus == OriginStatus.locating,
+                        failure: _requested ? _vm.locationFailure : null,
+                        onAllow: _allowLocation,
                       ),
                       const SizedBox(height: AppSpacing.between),
                     ],
@@ -139,15 +146,25 @@ class _BuildingSelectPageState extends State<BuildingSelectPage> {
 }
 
 /// 검색창 위의 위치 안내 줄(경희블루 Tint). 검색창과 높이 52 · 왼쪽 여백 16 · 아이콘 20을 맞춘다.
+/// 조회 중에는 버튼 대신 진행 표시를, 실패하면 이유에 맞는 안내와 '다시 시도'를 보여준다.
 class _LocationNotice extends StatelessWidget {
-  const _LocationNotice({required this.onAllow});
+  const _LocationNotice({required this.locating, required this.failure, required this.onAllow});
 
-  final VoidCallback? onAllow;
+  final bool locating;
+  final LocationFailure? failure;
+  final VoidCallback onAllow;
 
   @override
   Widget build(BuildContext context) {
+    final message = locating
+        ? '현재 위치를 찾고 있어요'
+        : switch (failure) {
+            LocationFailure.permissionDenied => '브라우저 설정에서 위치 권한을 허용해주세요',
+            LocationFailure.unavailable => '현재 위치를 찾지 못했어요',
+            null => '위치 권한이 필요해요',
+          };
     return Container(
-      height: 52,
+      constraints: const BoxConstraints(minHeight: 52),
       padding: const EdgeInsets.only(left: AppSpacing.cardPadding, right: AppSpacing.textLine),
       decoration: BoxDecoration(
         color: AppColors.khuBlue.withValues(alpha: 0.08),
@@ -155,23 +172,35 @@ class _LocationNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.location_off_outlined, size: 20, color: AppColors.khuBlue),
+          Icon(
+            locating ? Icons.location_searching : Icons.location_off_outlined,
+            size: 20,
+            color: AppColors.khuBlue,
+          ),
           const SizedBox(width: AppSpacing.inside),
           Expanded(
-            child: Text(
-              '위치 권한이 필요해요',
-              style: AppTypography.body2.copyWith(color: AppColors.gray900),
-            ),
+            child: Text(message, style: AppTypography.body2.copyWith(color: AppColors.gray900)),
           ),
-          TextButton(
-            onPressed: onAllow,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.khuBlue,
-              textStyle: AppTypography.body2.copyWith(fontWeight: FontWeight.w600),
-              minimumSize: const Size(44, 44),
+          if (locating)
+            const SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.khuBlue),
+                ),
+              ),
+            )
+          else
+            TextButton(
+              onPressed: onAllow,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.khuBlue,
+                textStyle: AppTypography.body2.copyWith(fontWeight: FontWeight.w600),
+                minimumSize: const Size(44, 44),
+              ),
+              child: Text(failure == null ? '허용하기' : '다시 시도'),
             ),
-            child: const Text('허용하기'),
-          ),
         ],
       ),
     );
