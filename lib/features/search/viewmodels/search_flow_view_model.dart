@@ -39,6 +39,7 @@ class SearchFlowViewModel extends ChangeNotifier {
   SearchCondition _condition = const SearchCondition();
   SearchStep _step = SearchStep.origin;
   OriginStatus _originStatus = OriginStatus.idle;
+  LocationFailure? _locationFailure;
   List<Building> _buildings = const [];
   bool _buildingsLoaded = false;
   bool _buildingsFailed = false;
@@ -52,6 +53,9 @@ class SearchFlowViewModel extends ChangeNotifier {
   SearchCondition get condition => _condition;
   SearchStep get step => _step;
   OriginStatus get originStatus => _originStatus;
+
+  /// 마지막 위치 조회가 실패한 이유. 조회 중이거나 성공했으면 null.
+  LocationFailure? get locationFailure => _locationFailure;
   List<Building> get buildings => _buildings;
   bool get buildingsFailed => _buildingsFailed;
 
@@ -83,6 +87,7 @@ class SearchFlowViewModel extends ChangeNotifier {
     _condition = SearchCondition(purpose: purpose);
     _step = SearchStep.origin;
     _originStatus = OriginStatus.idle;
+    _locationFailure = null;
     _editEntry = null;
     _lastResult = null;
     _searchError = null;
@@ -132,34 +137,37 @@ class SearchFlowViewModel extends ChangeNotifier {
 
   // ── 출발점(US-01 A, US-03) ───────────────────────────────
 
-  /// US-01 진입 직후 위치 권한을 요청하고 가장 가까운 건물을 찾는다.
+  /// US-01 진입 직후, 또는 US-03 '허용하기'에서 위치를 조회하고 가장 가까운 건물을 찾는다.
   Future<void> locate() async {
     _originStatus = OriginStatus.locating;
+    _locationFailure = null;
     notifyListeners();
 
-    LocationFix? fix;
+    LocationResult result;
     try {
-      final permission = await _location.requestPermission();
-      if (permission == LocationPermissionStatus.granted) {
-        fix = await _location.currentFix();
-      }
+      result = await _location.locate();
     } on Exception {
-      fix = null;
+      result = const LocationFailed(LocationFailure.unavailable);
     }
 
     // US-03으로 보내는 건 위치를 못 얻었을 때뿐이다. 건물 목록이 비었거나 근처에 건물이 없어도
     // 검색은 실제 좌표로 하므로 현재 위치를 출발점으로 쓴다.
-    if (fix == null) {
-      _originStatus = OriginStatus.unavailable;
-    } else {
-      final buildings = await loadBuildings();
-      _condition = _condition.copyWith(
-        origin: CurrentLocationOrigin(
-          fix: fix,
-          nearestBuilding: nearestBuilding(fix.point, buildings),
-        ),
-      );
-      _originStatus = OriginStatus.located;
+    switch (result) {
+      case LocationFailed(:final reason):
+        _locationFailure = reason;
+        _originStatus = OriginStatus.unavailable;
+      case LocationFound(:final fix):
+        final buildings = await loadBuildings();
+        // 조회를 기다리는 동안 US-03에서 건물을 직접 골랐으면 그 선택을 덮어쓰지 않는다.
+        if (_condition.origin is! BuildingOrigin) {
+          _condition = _condition.copyWith(
+            origin: CurrentLocationOrigin(
+              fix: fix,
+              nearestBuilding: nearestBuilding(fix.point, buildings),
+            ),
+          );
+        }
+        _originStatus = OriginStatus.located;
     }
     notifyListeners();
   }
@@ -259,6 +267,7 @@ class SearchFlowViewModel extends ChangeNotifier {
     _condition = const SearchCondition();
     _step = SearchStep.origin;
     _originStatus = OriginStatus.idle;
+    _locationFailure = null;
     _editEntry = null;
     _lastResult = null;
     _searchError = null;

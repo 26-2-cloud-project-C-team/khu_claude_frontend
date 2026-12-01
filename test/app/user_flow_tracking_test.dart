@@ -57,7 +57,7 @@ void main() {
             value: FakeSearchRepository(buildings: const [engineering, centralLibrary]),
           ),
           Provider<LocationRepository>.value(
-            value: FakeLocationRepository(permission: LocationPermissionStatus.denied),
+            value: FakeLocationRepository(failure: LocationFailure.permissionDenied),
           ),
           Provider<DirectionsRepository>.value(value: FakeDirectionsRepository()),
           Provider<FeedbackRepository>.value(value: FakeFeedbackRepository()),

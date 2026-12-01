@@ -103,7 +103,7 @@ void main() {
     });
 
     test('위치가 없으면 경로 없이 내부 안내(US-06 ②)에 둔다', () async {
-      location.permission = LocationPermissionStatus.denied;
+      location.failure = LocationFailure.permissionDenied;
       directions.fail = true;
       final r = restored();
       addTearDown(r.dispose);
@@ -117,7 +117,7 @@ void main() {
     });
 
     test('출발 건물을 고르면 경로를 불러 이동 중으로 간다', () async {
-      location.permission = LocationPermissionStatus.denied;
+      location.failure = LocationFailure.permissionDenied;
       final r = restored();
       addTearDown(r.dispose);
       await r.start();
@@ -150,7 +150,7 @@ void main() {
     });
 
     test('② 출발점이 없으면 목적지만 담고 경로 · 현재 위치는 비운다', () async {
-      location.permission = LocationPermissionStatus.denied;
+      location.failure = LocationFailure.permissionDenied;
       final r = DirectionsViewModel(
         directionsRepository: directions,
         locationRepository: location,

@@ -58,7 +58,7 @@ void main() {
       directionsRepository: FakeDirectionsRepository(
         route: const WalkingRoute(path: [], distanceMeters: 450, minutes: 6),
       ),
-      locationRepository: FakeLocationRepository(permission: LocationPermissionStatus.denied),
+      locationRepository: FakeLocationRepository(failure: LocationFailure.permissionDenied),
       destination: sampleCandidate(1),
     );
     addTearDown(vm.dispose);
@@ -165,7 +165,7 @@ void main() {
     });
 
     testWidgets('② 출발점이 없으면 경로 · 현재 위치 없이 목적지를 가운데로 옮긴다', (tester) async {
-      final location = FakeLocationRepository(permission: LocationPermissionStatus.denied);
+      final location = FakeLocationRepository(failure: LocationFailure.permissionDenied);
       final vm = DirectionsViewModel(
         directionsRepository: FakeDirectionsRepository(
           route: const WalkingRoute(path: path, distanceMeters: 450, minutes: 6),
@@ -193,7 +193,7 @@ void main() {
         directionsRepository: FakeDirectionsRepository(
           route: const WalkingRoute(path: path, distanceMeters: 450, minutes: 6),
         ),
-        locationRepository: FakeLocationRepository(permission: LocationPermissionStatus.denied),
+        locationRepository: FakeLocationRepository(failure: LocationFailure.permissionDenied),
         destination: sampleCandidate(1),
       );
       addTearDown(vm.dispose);
@@ -237,7 +237,7 @@ void main() {
     });
 
     testWidgets("② 출발점이 없으면 '현재 위치로' 버튼이 없다", (tester) async {
-      final location = FakeLocationRepository(permission: LocationPermissionStatus.denied);
+      final location = FakeLocationRepository(failure: LocationFailure.permissionDenied);
       final vm = DirectionsViewModel(
         directionsRepository: FakeDirectionsRepository(),
         locationRepository: location,

@@ -122,9 +122,10 @@ class DirectionsViewModel extends ChangeNotifier {
 
   Future<LocationFix?> _locate() async {
     try {
-      final permission = await _location.requestPermission();
-      if (permission != LocationPermissionStatus.granted) return null;
-      return await _location.currentFix();
+      return switch (await _location.locate()) {
+        LocationFound(:final fix) => fix,
+        LocationFailed() => null,
+      };
     } on Exception {
       return null;
     }

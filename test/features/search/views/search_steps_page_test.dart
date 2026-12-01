@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:team_frontend/core/widgets/app_button.dart';
 import 'package:team_frontend/core/location/location_repository.dart';
@@ -83,11 +85,32 @@ void main() {
   });
 
   testWidgets('위치를 못 가져오면 바로 US-03으로 보낸다', (tester) async {
-    location.permission = LocationPermissionStatus.denied;
+    location.failure = LocationFailure.permissionDenied;
 
     await pumpPage(tester);
 
     expect(chooseBuildingUnavailable, isTrue);
+  });
+
+  testWidgets('위치를 찾는 동안에도 다른 건물에서 출발할 수 있다', (tester) async {
+    final lookup = Completer<void>();
+    location.pending = lookup.future;
+    await tester.pumpTestApp(
+      SearchStepsPage(
+        viewModel: vm,
+        onExit: () {},
+        onChooseBuilding: ({required bool locationUnavailable}) =>
+            chooseBuildingUnavailable = locationUnavailable,
+        onSearched: (_) {},
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('다른 건물에서 출발할래요'));
+    expect(chooseBuildingUnavailable, isFalse);
+
+    lookup.complete();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('다른 건물에서 출발할래요는 위치 있음 상태로 US-03을 연다', (tester) async {
