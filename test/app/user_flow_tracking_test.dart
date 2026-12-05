@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import 'package:team_frontend/app/user_routes.dart';
 import 'package:team_frontend/core/analytics/event_tracker.dart';
 import 'package:team_frontend/core/location/location_repository.dart';
 import 'package:team_frontend/core/theme/app_theme.dart';
+import 'package:team_frontend/core/utils/geo.dart';
 import 'package:team_frontend/features/admin_spaces/data/admin_space_repository.dart';
 import 'package:team_frontend/features/admin_spaces/data/mock_admin_space_repository.dart';
 import 'package:team_frontend/features/admin_spaces/viewmodels/admin_space_list_view_model.dart';
@@ -41,7 +44,7 @@ void main() {
     for (final e in events) (e['name']! as String, e['route']! as String),
   ];
 
-  Future<GoRouter> pumpAt(WidgetTester tester, String location) async {
+  Future<GoRouter> pumpAt(WidgetTester tester, String location, {LocationRepository? locationRepository}) async {
     final adminSpaces = MockAdminSpaceRepository();
     final router = createRouter(initialLocation: location, tracker: newTracker());
     addTearDown(router.dispose);
@@ -57,7 +60,7 @@ void main() {
             value: FakeSearchRepository(buildings: const [engineering, centralLibrary]),
           ),
           Provider<LocationRepository>.value(
-            value: FakeLocationRepository(failure: LocationFailure.permissionDenied),
+            value: locationRepository ?? FakeLocationRepository(failure: LocationFailure.permissionDenied),
           ),
           Provider<DirectionsRepository>.value(value: FakeDirectionsRepository()),
           Provider<FeedbackRepository>.value(value: FakeFeedbackRepository()),
@@ -69,7 +72,7 @@ void main() {
     return router;
   }
 
-  testWidgets('시작 화면에서 목적을 고르면 화면 전환과 검색 단계, 위치 조회 결과를 순서대로 남긴다', (tester) async {
+  testWidgets('시작 화면에서 목적을 고르면 화면 전환과 검색 단계, 위치 조회 시작과 결과를 순서대로 남긴다', (tester) async {
     await pumpAt(tester, AppRoutes.start);
 
     await tester.tap(find.text('개인 작업'));
@@ -80,13 +83,41 @@ void main() {
       ('search_started', '/'),
       ('page_view', '/search'),
       ('search_step_viewed', '/search'),
+      ('location_request_started', '/search'),
       ('location_requested', '/search'),
       ('page_view', '/search/building'),
     ]);
     expect(events[1]['properties'], {'purpose': 'solo'});
     expect(events[3]['properties'], {'step': 'origin', 'entry': 'funnel'});
-    expect(events[4]['properties'], {'result': 'unavailable'});
-    expect(events.map((e) => e['seq']), [0, 1, 2, 3, 4, 5]);
+    expect(events[4]['properties'], isEmpty);
+    expect(events[5]['properties'], {'result': 'unavailable', 'reason': 'permissionDenied', 'duration_ms': isA<int>()});
+    expect(events.map((e) => e['seq']), [0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  testWidgets('위치를 찾으면 실패 사유 없이 결과와 걸린 시간을 남긴다', (tester) async {
+    final location = FakeLocationRepository(
+      fix: const LocationFix(point: GeoPoint(37.2465, 127.0805), accuracyMeters: 12),
+    );
+    await pumpAt(tester, AppRoutes.start, locationRepository: location);
+
+    await tester.tap(find.text('개인 작업'));
+    await tester.pumpAndSettle();
+
+    final requested = events.singleWhere((e) => e['name'] == 'location_requested');
+    expect(requested['properties'], {'result': 'located', 'duration_ms': isA<int>()});
+  });
+
+  testWidgets('위치 조회 결과가 나오기 전에는 시작만 남긴다', (tester) async {
+    final location = FakeLocationRepository()..pending = Completer<void>().future;
+    await pumpAt(tester, AppRoutes.start, locationRepository: location);
+
+    await tester.tap(find.text('개인 작업'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final names = [for (final e in events) e['name']];
+    expect(names, contains('location_request_started'));
+    expect(names, isNot(contains('location_requested')));
   });
 
   testWidgets('출발 건물을 고르고 돌아오면 다음 단계를 검색 화면 경로로 남긴다', (tester) async {
