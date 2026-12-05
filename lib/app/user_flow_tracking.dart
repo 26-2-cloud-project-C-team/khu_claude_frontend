@@ -40,7 +40,7 @@ String alternativeType(ConditionAlternative alternative) => switch (alternative)
   ClearRequirements() => 'clear_requirements',
 };
 
-/// 검색 조건 화면(US-01~03)은 한 경로 안에서 단계를 넘기므로 단계와 위치 조회 결과를 따로 남긴다.
+/// 검색 조건 화면(US-01~03)은 한 경로 안에서 단계를 넘기므로 단계와 위치 조회 시작·결과를 따로 남긴다.
 ///
 /// 출발 건물 선택(US-03)처럼 검색 화면 위에 다른 화면이 열린 동안에도 단계가 바뀐다. 그 단계는 검색 화면으로
 /// 돌아왔을 때 남겨, 이벤트 경로가 사용자가 실제로 단계를 본 화면과 같게 한다.
@@ -62,6 +62,7 @@ class SearchStepTracking extends StatefulWidget {
 
 class _SearchStepTrackingState extends State<SearchStepTracking> {
   late OriginStatus _originStatus;
+  Stopwatch? _locating;
   SearchStep? _reportedStep;
   GoRouter? _router;
 
@@ -94,8 +95,23 @@ class _SearchStepTrackingState extends State<SearchStepTracking> {
     final status = widget.flow.originStatus;
     if (status != _originStatus) {
       _originStatus = status;
-      if (status case OriginStatus.located || OriginStatus.unavailable) {
-        widget.tracker?.track('location_requested', properties: {'result': status.name});
+      switch (status) {
+        case OriginStatus.locating:
+          // 권한 팝업이나 조회 중 표시를 보다가 결과 전에 떠난 세션은 결과 이벤트가 없으므로 시작도 남긴다.
+          _locating = Stopwatch()..start();
+          widget.tracker?.track('location_request_started');
+        case OriginStatus.located || OriginStatus.unavailable:
+          widget.tracker?.track(
+            'location_requested',
+            properties: {
+              'result': status.name,
+              if (widget.flow.locationFailure case final failure?) 'reason': failure.name,
+              if (_locating case final watch?) 'duration_ms': watch.elapsedMilliseconds,
+            },
+          );
+          _locating = null;
+        case OriginStatus.idle:
+          _locating = null;
       }
     }
     _reportStep();
