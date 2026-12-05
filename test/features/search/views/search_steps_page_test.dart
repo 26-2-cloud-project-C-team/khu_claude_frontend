@@ -38,7 +38,8 @@ void main() {
     exited = 0;
   });
 
-  Future<void> pumpPage(WidgetTester tester) async {
+  /// [chooseCurrentLocation]이면 출발점 단계에서 '현재 위치에서 출발'까지 누른다.
+  Future<void> pumpPage(WidgetTester tester, {bool chooseCurrentLocation = true}) async {
     await tester.pumpTestApp(
       SearchStepsPage(
         viewModel: vm,
@@ -49,15 +50,38 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    if (chooseCurrentLocation) {
+      await tester.tap(find.text('현재 위치'));
+      await tester.pumpAndSettle();
+    }
   }
 
   AppButton cta(WidgetTester tester, String label) =>
       tester.widget<AppButton>(find.widgetWithText(AppButton, label));
 
+  testWidgets('들어오면 위치를 조회하지 않고 현재 위치와 건물 선택을 함께 보여준다', (tester) async {
+    await pumpPage(tester, chooseCurrentLocation: false);
+
+    expect(find.text('어디서 출발할까요?'), findsOneWidget);
+    expect(find.text('현재 위치'), findsOneWidget);
+    expect(find.text('건물 선택'), findsOneWidget);
+    expect(location.locateCount, 0);
+    expect(cta(tester, '다음').onPressed, isNull);
+  });
+
+  testWidgets('건물 선택은 위치를 조회하지 않고 US-03을 연다', (tester) async {
+    await pumpPage(tester, chooseCurrentLocation: false);
+
+    await tester.tap(find.text('건물 선택'));
+
+    expect(chooseBuildingUnavailable, isFalse);
+    expect(location.locateCount, 0);
+  });
+
   testWidgets('위치를 얻으면 가장 가까운 건물 카드를 보여준다', (tester) async {
     await pumpPage(tester);
 
-    expect(find.text('현재 위치에서 출발할까요?'), findsOneWidget);
+    expect(location.locateCount, 1);
     expect(find.text('공학관 앞 · 정확도 ±20m'), findsOneWidget);
     expect(cta(tester, '이 위치에서 시작').onPressed, isNotNull);
   });
@@ -90,6 +114,9 @@ void main() {
     await pumpPage(tester);
 
     expect(chooseBuildingUnavailable, isTrue);
+    // US-03에서 뒤로 돌아오면 두 선택지와 실패 이유를 다시 보여준다.
+    expect(find.text('브라우저에서 위치 권한을 허용해주세요'), findsOneWidget);
+    expect(find.text('건물 선택'), findsOneWidget);
   });
 
   testWidgets('위치를 찾는 동안에도 다른 건물에서 출발할 수 있다', (tester) async {
@@ -105,8 +132,11 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('현재 위치'));
+    await tester.pump();
+    expect(find.text('위치를 찾는 중'), findsOneWidget);
 
-    await tester.tap(find.text('다른 건물에서 출발할래요'));
+    await tester.tap(find.text('건물 선택'));
     expect(chooseBuildingUnavailable, isFalse);
 
     lookup.complete();

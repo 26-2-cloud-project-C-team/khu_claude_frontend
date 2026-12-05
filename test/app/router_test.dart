@@ -60,10 +60,14 @@ void main() {
       expect(find.text('어떤 공간을 찾아 드릴까요?'), findsOneWidget);
     });
 
-    testWidgets('목적 타일을 누르면 검색 조건으로 가고, 위치가 없으면 US-03을 연다', (tester) async {
+    testWidgets('목적 타일을 누르면 검색 조건으로 가고, 현재 위치를 못 가져오면 US-03을 연다', (tester) async {
       final router = await pumpAt(tester, AppRoutes.start);
 
       await tester.tap(find.text('개인 작업'));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.search);
+
+      await tester.tap(find.text('현재 위치'));
       await tester.pumpAndSettle();
 
       expect(router.state.uri.path, AppRoutes.buildingSelect);
