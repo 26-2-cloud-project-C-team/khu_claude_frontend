@@ -77,6 +77,8 @@ void main() {
 
     await tester.tap(find.text('개인 작업'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('현재 위치'));
+    await tester.pumpAndSettle();
 
     expect(namesAndRoutes(), [
       ('page_view', '/'),
@@ -102,6 +104,8 @@ void main() {
 
     await tester.tap(find.text('개인 작업'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('현재 위치'));
+    await tester.pumpAndSettle();
 
     final requested = events.singleWhere((e) => e['name'] == 'location_requested');
     expect(requested['properties'], {'result': 'located', 'duration_ms': isA<int>()});
@@ -112,6 +116,8 @@ void main() {
     await pumpAt(tester, AppRoutes.start, locationRepository: location);
 
     await tester.tap(find.text('개인 작업'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('현재 위치'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -123,6 +129,8 @@ void main() {
   testWidgets('출발 건물을 고르고 돌아오면 다음 단계를 검색 화면 경로로 남긴다', (tester) async {
     await pumpAt(tester, AppRoutes.start);
     await tester.tap(find.text('개인 작업'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('건물 선택'));
     await tester.pumpAndSettle();
     events.clear();
 

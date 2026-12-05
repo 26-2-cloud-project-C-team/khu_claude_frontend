@@ -137,7 +137,7 @@ class SearchFlowViewModel extends ChangeNotifier {
 
   // ── 출발점(US-01 A, US-03) ───────────────────────────────
 
-  /// US-01 진입 직후, 또는 US-03 '허용하기'에서 위치를 조회하고 가장 가까운 건물을 찾는다.
+  /// US-01 '현재 위치', 또는 US-03 '허용하기'에서 위치를 조회하고 가장 가까운 건물을 찾는다.
   Future<void> locate() async {
     _originStatus = OriginStatus.locating;
     _locationFailure = null;

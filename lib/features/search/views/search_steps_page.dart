@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/location/location_repository.dart';
 import '../../../core/models/purpose.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -46,14 +47,6 @@ class SearchStepsPage extends StatefulWidget {
 class _SearchStepsPageState extends State<SearchStepsPage> {
   SearchFlowViewModel get _vm => widget.viewModel;
 
-  @override
-  void initState() {
-    super.initState();
-    if (_vm.step == SearchStep.origin && _vm.originStatus == OriginStatus.idle) {
-      _locate();
-    }
-  }
-
   Future<void> _locate() async {
     await _vm.locate();
     // 조회를 기다리는 사이 '다른 건물에서 출발할래요'로 US-03을 이미 열었으면 또 열지 않는다.
@@ -94,7 +87,7 @@ class _SearchStepsPageState extends State<SearchStepsPage> {
             title: _title(step),
             subtitle: _subtitle(step),
             onBack: _back,
-            ctaLabel: _ctaLabel(step),
+            ctaLabel: step == SearchStep.origin && _vm.condition.origin == null ? '다음' : _ctaLabel(step),
             onCta: !canProceed
                 ? null
                 : step == SearchStep.sort
@@ -108,7 +101,7 @@ class _SearchStepsPageState extends State<SearchStepsPage> {
   }
 
   String _title(SearchStep step) => switch (step) {
-    SearchStep.origin => '현재 위치에서 출발할까요?',
+    SearchStep.origin => '어디서 출발할까요?',
     SearchStep.purpose => '어떤 공간을 찾아 드릴까요?',
     SearchStep.headcount => '몇 명이 이용하나요?',
     SearchStep.requirements => '필요한 조건이 있으면 선택해주세요',
@@ -116,7 +109,7 @@ class _SearchStepsPageState extends State<SearchStepsPage> {
   };
 
   String _subtitle(SearchStep step) => switch (step) {
-    SearchStep.origin => '현재 위치를 기준으로 가까운 공간을 찾아 드려요',
+    SearchStep.origin => '가까운 공간부터 보여 드려요',
     SearchStep.purpose => '이용 목적에 해당하는 공간을 하나만 선택해주세요',
     SearchStep.headcount => '함께 사용하는 인원을 알려주세요',
     SearchStep.requirements || SearchStep.sort => '여러 개 고를 수 있어요',
@@ -131,6 +124,7 @@ class _SearchStepsPageState extends State<SearchStepsPage> {
   Widget _body(SearchStep step) => switch (step) {
     SearchStep.origin => _OriginBody(
       viewModel: _vm,
+      onCurrentLocation: _locate,
       onOtherBuilding: () => widget.onChooseBuilding(locationUnavailable: false),
     ),
     SearchStep.purpose => Column(
@@ -170,35 +164,45 @@ class _SearchStepsPageState extends State<SearchStepsPage> {
   };
 }
 
+/// 출발점을 고르기 전에는 현재 위치와 건물 선택을 같은 비중으로 보여준다.
+/// 위치 권한 팝업은 '현재 위치'를 눌렀을 때만 뜬다.
 class _OriginBody extends StatelessWidget {
-  const _OriginBody({required this.viewModel, required this.onOtherBuilding});
+  const _OriginBody({required this.viewModel, required this.onCurrentLocation, required this.onOtherBuilding});
 
   final SearchFlowViewModel viewModel;
+  final VoidCallback onCurrentLocation;
   final VoidCallback onOtherBuilding;
+
+  /// 평소에는 이름만 보여주고, 조회 중이거나 실패했을 때만 한 줄 안내를 붙인다.
+  String? get _currentLocationCaption => switch ((viewModel.originStatus, viewModel.locationFailure)) {
+    (OriginStatus.locating, _) => '위치를 찾는 중',
+    (OriginStatus.unavailable, LocationFailure.permissionDenied) => '브라우저에서 위치 권한을 허용해주세요',
+    (OriginStatus.unavailable, _) => '위치를 찾지 못했어요 · 다시 시도',
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
     final origin = viewModel.condition.origin;
     if (origin == null) {
-      if (viewModel.originStatus == OriginStatus.unavailable) {
-        // 보통은 US-03으로 바로 넘어가지만, 거기서 뒤로 돌아온 경우를 위해 둔다.
-        return AppButton(
-          label: '출발할 건물 고르기',
-          onPressed: onOtherBuilding,
-          variant: AppButtonVariant.text,
-        );
-      }
+      final locating = viewModel.originStatus == OriginStatus.locating;
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.between,
         children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.section),
-            child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+          _OriginChoice(
+            // 현재 위치는 경희블루 전용이다(DS-00).
+            icon: Icons.my_location,
+            iconColor: AppColors.khuBlue,
+            label: '현재 위치',
+            caption: _currentLocationCaption,
+            busy: locating,
+            onTap: locating ? null : onCurrentLocation,
           ),
-          AppButton(
-            label: '다른 건물에서 출발할래요',
-            onPressed: onOtherBuilding,
-            variant: AppButtonVariant.text,
+          _OriginChoice(
+            icon: Icons.apartment_outlined,
+            iconColor: AppColors.gray700,
+            label: '건물 선택',
+            onTap: onOtherBuilding,
           ),
         ],
       );
@@ -239,6 +243,75 @@ class _OriginBody extends StatelessWidget {
           variant: AppButtonVariant.text,
         ),
       ],
+    );
+  }
+}
+
+/// 출발점 선택지. 시작 화면의 목적 타일과 같은 모양(아이콘 · 이름 · 화살표)으로 맞춘다.
+class _OriginChoice extends StatelessWidget {
+  const _OriginChoice({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    this.caption,
+    this.busy = false,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String? caption;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = this.caption;
+    return Material(
+      color: AppColors.gray50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.option),
+        side: const BorderSide(color: AppColors.gray100, width: 1.5),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 24, color: iconColor),
+                const SizedBox(width: AppSpacing.between),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: AppTypography.body1.copyWith(color: AppColors.gray900)),
+                      if (caption != null) ...[
+                        const SizedBox(height: 2),
+                        Text(caption, style: AppTypography.caption.copyWith(color: AppColors.gray600)),
+                      ],
+                    ],
+                  ),
+                ),
+                if (busy)
+                  const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.khuBlue),
+                  )
+                else
+                  const Icon(Icons.chevron_right, size: 20, color: AppColors.gray400),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
